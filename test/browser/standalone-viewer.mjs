@@ -49,13 +49,21 @@ function pageData(prefix, index) {
   };
 }
 
-function makeManifest(prefix, pageCount = 6, barePdfKey = false) {
+function makeManifest(prefix, pageCount = 6, barePdfKey = false, includeRendering = false) {
   const canvases = Array.from({ length: pageCount }, function (_, index) {
     const canvas = pageData(prefix, index + 1);
     if (barePdfKey && index === 0) canvas.metadata = [{ label: 'Download PDF', value: 's3fs-private/example-book.pdf' }];
     return canvas;
   });
-  return { label: 'Viewer fixture — ' + 'Long title '.repeat(24), sequences: [{ canvases }] };
+  const manifest = { label: 'Viewer fixture — ' + 'Long title '.repeat(24), sequences: [{ canvases }] };
+  if (includeRendering) {
+    manifest.rendering = {
+      '@id': 'https://downloads.example.org/example-book.pdf',
+      format: 'application/pdf',
+      label: 'Download PDF',
+    };
+  }
+  return manifest;
 }
 
 function makeUnsafeManifest() {
@@ -98,7 +106,7 @@ async function routeManifest(route, url, state) {
   if (prefix === 'empty') return fulfill(route, JSON.stringify({ sequences: [{ canvases: [] }] }), 'application/json');
   if (prefix === 'unsafe') return fulfill(route, JSON.stringify(makeUnsafeManifest()), 'application/json');
   const pageCount = prefix === 'converted' || prefix === 'bare-key' ? 1 : 6;
-  return fulfill(route, JSON.stringify(makeManifest(prefix, pageCount, prefix === 'bare-key')),
+  return fulfill(route, JSON.stringify(makeManifest(prefix, pageCount, prefix === 'bare-key', prefix === 'rendering')),
     'application/json', 200, prefix !== 'no-cors-manifest');
 }
 
@@ -524,6 +532,19 @@ async function runPdfAbsenceChecks(browser, base, pageRoot) {
   }
 }
 
+async function runPdfRenderingCheck(browser, base, pageRoot) {
+  const scenario = await launchScenario(browser, base, { pageRoot });
+  try {
+    await scenario.page.goto(viewerUrl(base, manifestUrl('rendering')));
+    await waitForViewer(scenario.page);
+    const pdf = scenario.page.locator('[data-action="download-pdf"]');
+    await pdf.waitFor({ state: 'visible' });
+    assert.equal(await pdf.getAttribute('href'), 'https://downloads.example.org/example-book.pdf');
+  } finally {
+    await scenario.context.close();
+  }
+}
+
 async function runReducedMotionCheck(browser, base, pageRoot) {
   const scenario = await launchScenario(browser, base, { pageRoot, reducedMotion: 'reduce' });
   try {
@@ -582,6 +603,7 @@ export async function runStandaloneViewerChecks(browser, pluginRoot) {
     await runImageCorsCheck(browser, base, pageRoot);
     await runPageFailureRecoveryCheck(browser, base, pageRoot);
     await runPdfAbsenceChecks(browser, base, pageRoot);
+    await runPdfRenderingCheck(browser, base, pageRoot);
     await runReducedMotionCheck(browser, base, pageRoot);
     await runCrossOriginFrameCheck(browser, base, pageRoot);
     results.push({ case: 'invalid input, OSD and manifest failures, image CORS, page recovery, and downloads', passed: true });

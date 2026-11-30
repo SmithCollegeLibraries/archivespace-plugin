@@ -3197,6 +3197,24 @@
     if (label && typeof label["@value"] === "string") return label["@value"];
     return "";
   }
+  function getManifestDownloadPdfUrl(manifest) {
+    const rendering = manifest && manifest.rendering;
+    const entries = Array.isArray(rendering) ? rendering : [rendering];
+    for (const entry of entries) {
+      if (!entry || entry.format !== "application/pdf") continue;
+      const url = entry["@id"];
+      if (typeof url === "string" && isAbsoluteHttpsUrl(url)) return url;
+    }
+    return "";
+  }
+  function isAbsoluteHttpsUrl(value) {
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" && !url.username && !url.password;
+    } catch (e) {
+      return false;
+    }
+  }
   function isSafeDestination(value) {
     if (typeof value !== "string" || !value) return true;
     try {
@@ -3325,9 +3343,15 @@
       watchViewerMessages(container, status, pages);
       const dependencies = viewerDependencies(window2, document2);
       const runtime = createViewerRuntime(dependencies);
-      const opening = runtime.mountOsdViewer(container, pages, { loadingTimeoutMs: dependencies.config.loadingTimeoutMs });
-      const pdfAction = container.querySelector('[data-action="download-pdf"]');
-      if (pdfAction) pdfAction.remove();
+      const objectDownloadPdfUrl = getManifestDownloadPdfUrl(manifest);
+      const opening = runtime.mountOsdViewer(container, pages, {
+        loadingTimeoutMs: dependencies.config.loadingTimeoutMs,
+        objectDownloadPdfUrl
+      });
+      if (!objectDownloadPdfUrl) {
+        const pdfAction = container.querySelector('[data-action="download-pdf"]');
+        if (pdfAction) pdfAction.remove();
+      }
       await opening;
       return true;
     } catch (e) {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  getManifestDownloadPdfUrl,
   getManifestTitle,
   getManifestUrl,
   validateManifestPages,
@@ -8,6 +9,31 @@ import {
 import { extractManifestPages, UNAVAILABLE_TILE_SOURCE } from '../src/manifest.mjs';
 
 const allowedOrigin = 'https://manifest.example.org';
+
+test('uses only the first rendering with a safe HTTPS PDF URL', function () {
+  const pdfUrl = 'https://downloads.example.org/book.pdf';
+  const rendering = { '@id': pdfUrl, format: 'application/pdf' };
+  const metadata = { label: 'Download PDF', value: pdfUrl };
+  const cases = [
+    ['single object', { rendering }, pdfUrl],
+    ['list', { rendering: [{ format: 'image/jpeg' }, rendering] }, pdfUrl],
+    ['first qualifying entry', { rendering: [rendering, { ...rendering, '@id': 'https://downloads.example.org/second.pdf' }] }, pdfUrl],
+    ['no rendering', { metadata }, ''],
+    ['wrong format', { rendering: { ...rendering, format: 'application/octet-stream' } }, ''],
+    ['missing URL', { rendering: { format: 'application/pdf' } }, ''],
+    ['relative URL', { rendering: { ...rendering, '@id': 'book.pdf' } }, ''],
+    ['HTTP URL', { rendering: { ...rendering, '@id': 'http://downloads.example.org/book.pdf' } }, ''],
+    ['protocol-relative URL', { rendering: { ...rendering, '@id': '//downloads.example.org/book.pdf' } }, ''],
+    ['script URL', { rendering: { ...rendering, '@id': 'javascript:alert(1)' } }, ''],
+    ['credentials', { rendering: { ...rendering, '@id': 'https://user:pass@downloads.example.org/book.pdf' } }, ''],
+    ['metadata bare key only', { sequences: [{ canvases: [{ metadata: [{ label: 'Download PDF', value: 's3fs-private/book.pdf' }] }] }] }, ''],
+    ['metadata URL only', { sequences: [{ canvases: [{ metadata: [metadata] }] }] }, ''],
+  ];
+
+  for (const [name, manifest, expected] of cases) {
+    assert.equal(getManifestDownloadPdfUrl(manifest), expected, name);
+  }
+});
 
 test('accepts an extensionless allowed manifest and preserves its nested query', function () {
   const manifestUrl = 'https://manifest.example.org/iiif/book/manifest?id=part%2Fone&view=large';
